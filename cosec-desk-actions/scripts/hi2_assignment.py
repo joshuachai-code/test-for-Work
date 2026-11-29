@@ -1,4 +1,4 @@
-"""Check assignment eligibility or create one task through the current employee's Hi2 connection."""
+"""Check assignment eligibility or create one task through the current employee's restricted SQL connection."""
 import argparse
 from datetime import date
 import json
@@ -16,7 +16,7 @@ class AssignmentError(ValueError):
 
 
 def paired_row(response, names):
-    """Hi2 may wrap the one SQL row in JSON strings, lists or MCP content blocks."""
+    """The SQL tool may wrap the one SQL row in JSON strings, lists or MCP content blocks."""
     rows = []
 
     def visit(value):
@@ -39,7 +39,7 @@ def paired_row(response, names):
 
     visit(response)
     if len(rows) != 1:
-        raise AssignmentError("Expected a single Hi2 result for an active caller with Tasks access.")
+        raise AssignmentError("Expected a single SQL result for an active caller with Tasks access.")
     row = rows[0]
     if 'identity_ticket' in names and row.get('tasks_enabled') is not True:
         raise AssignmentError('Tasks access is disabled or unverified for the authenticated caller.')

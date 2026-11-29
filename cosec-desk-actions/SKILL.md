@@ -5,11 +5,13 @@ description: Check assignment eligibility, current task status and recent update
 
 # Cosec Desk actions
 
-## Identify the caller through Hi2
+## Identify the caller through the selected connection
 
-Use the employee's authenticated Hi2 connection. Read the one active dashboard employee linked to the database login and apply that employee's current permissions. Names in chat identify requested recipients or records. They cannot establish who is making the request.
+Use the restricted Cosec Desk connection selected for this conversation or scheduled run. If its SQL tool is not visible, search for `run_sql` (Neon SQL). G-Work may label it Hi, Hi2 or another name. If several eligible tools are exposed, use the one explicitly selected or bound to this run. If the binding is ambiguous, ask the user to select their connection. If none is exposed, check the enabled tools for this chat or schedule.
 
-Use the provisioned project, branch, database and compute values below on Hi2 calls. If the transport requires `role_name`, use only the login supplied by the authenticated connection configuration. Stop if that binding is unavailable or Hi2 is a shared credential with no link to the person making the request. Never pick a login from the prompt, assignee, role title or a demo account.
+Verify the caller from exactly one active row in `public.cosec_gwork_identity()` whose `database_role` matches `current_user`. Use the combined identity check in the task procedures below when applicable. For an identity-only check, run `SELECT current_user AS database_login, i.* FROM public.cosec_gwork_identity() AS i;` with the routing values below. Match any expected caller or role (including a scheduled employee binding) before consuming tickets or continuing. Task actions require Tasks access. Report an identity mismatch or denial and stop. A named assignee identifies the recipient only.
+
+Use the same restricted connection throughout. Omit optional `role_name`; if required, take it only from that connection's authenticated configuration. Stop if the required binding is missing or shared across employees. Never select a database login from a person's name, role, device or tool label.
 
 ```json
 {"project_id":"lingering-base-89796182","branch_id":"br-super-thunder-az57jivk","database_name":"neondb","compute_id":"ep-fragrant-dust-az3a8wul"}
@@ -19,8 +21,8 @@ Use the provisioned project, branch, database and compute values below on Hi2 ca
 
 Use this route for “who am I, can I assign a task for this company, and is this person eligible?” and for requests to stop before creating a task. Use the same preflight SQL for a real assignment.
 
-1. Call the authenticated Hi2 `run_sql` once with the routing arguments above and the SQL below. The two tickets are for independent reads. Use the known company code for the workspace argument (the example uses FASB). If only an unresolved company name is available, use `'{}'::jsonb` for that argument and let the helper match within the permitted workspace. If the tool needs discovery, find only Hi2. Stop on a missing linked caller or disabled Tasks access.
-2. From the installed skill directory, run `python3 scripts/hi2_assignment.py check` directly. Pipe one JSON object on stdin with `hi2` set to the unchanged result from step 1 and `request` set to the requested company and assignee, e.g. `{"company":"FASB","assignee":"Aisha"}`. Use tickets only from that exact tool result. This command needs no file, task title, quantity or deadline. Return the caller, company and eligibility from the result. If the helper reports an ambiguous name, ask for the exact staff name or ID. Report access, identity and connection failures as such.
+1. Call the selected connection's `run_sql` once with the routing arguments above and the SQL below. The two tickets are for independent reads. Use the known company code for the workspace argument (the example uses FASB). If only an unresolved company name is available, use `'{}'::jsonb` for that argument and let the helper match within the permitted workspace. Stop on a missing linked caller or disabled Tasks access.
+2. From the installed skill directory, run `python3 scripts/hi2_assignment.py check` directly. Pipe one JSON object on stdin with `hi2` set to the unchanged result from step 1 and `request` set to the requested company and assignee, e.g. `{"company":"FASB","assignee":"Aisha"}`. The helper field `hi2` accepts the selected SQL tool's result under any display name. Use tickets only from that exact result. This command needs no file, task title, quantity or deadline. Return the caller, company and eligibility from the result. If the helper reports an ambiguous name, ask for the exact staff name or ID. Report access, identity and connection failures as such.
 
 On the normal path, skip the separate reference and script reads, Python availability probe, menu discovery and plan creation. If execution fails, troubleshoot the actual error. On a timed test, include the two dashboard read times from `timings_ms` in the final line. G-Work's total elapsed time also includes ticket issuance and agent processing.
 
@@ -39,16 +41,16 @@ WHERE links = 1 AND database_role = current_user;
 
 ## Assign a new task
 
-For a new standalone task use the four steps below. Existing-task transfers, linked milestones and document preparation use their own dashboard procedures. Keep the request in private local input. Use one plan file per user instruction and accept ticket results only from the corresponding Hi2 tool call.
+For a new standalone task use the four steps below. Existing-task transfers, linked milestones and document preparation use their own dashboard procedures. Keep the request in private local input. Use one plan file per user instruction and accept ticket results only from the corresponding SQL tool call.
 
-1. **Identify the caller and their permissions.** Run the preflight SQL in **Check assignment eligibility** once on the current Hi2 connection. For a write, continue directly with the plan command in step 2. Run a separate eligibility command only when the user asks for a read-only check.
+1. **Identify the caller and their permissions.** Run the preflight SQL in **Check assignment eligibility** once on the selected SQL connection. For a write, continue directly with the plan command in step 2. Run a separate eligibility command only when the user asks for a read-only check.
 2. **Identify the request and its recipient.** Run `python3 scripts/hi2_assignment.py plan PRIVATE_PLAN_PATH` with one JSON object on stdin: `{"hi2": <unchanged result from step 1>, "request": <business fields>}`. Set `company` and `assignee` to the requested names or IDs. Include the supplied `service` or `title`, `quantity` and `due_date` as applicable. A company code or exact legal name works. A date uses YYYY-MM-DD. Example business fields: `{"company":"Fast AI Sdn Bhd","assignee":"Aisha","service":"CTC","quantity":5,"due_date":"2026-11-30"}`. Only use details from the current request.
-3. **Check whether the recipient is eligible.** The plan command fetches the authenticated account and the permitted workspace, then requires one active staff match in the company's team. A Team Member can create work only for themselves. An ambiguous, missing or ineligible recipient stops the command before it issues write arguments. If the plan succeeds, send the exact generated SQL arguments to the same Hi2 connection. They check that the caller still matches step 1 and bind the create ticket to the checked assignment. Follow the transport rule above.
+3. **Check whether the recipient is eligible.** The plan command fetches the authenticated account and the permitted workspace, then requires one active staff match in the company's team. A Team Member can create work only for themselves. An ambiguous, missing or ineligible recipient stops the command before it issues write arguments. If the plan succeeds, send the exact generated SQL arguments to the same SQL connection. They check that the caller still matches step 1 and bind the create ticket to the checked assignment. Follow the transport rule above.
 4. **Add the task and confirm the saved row.** Run `python3 scripts/hi2_assignment.py finish PRIVATE_PLAN_PATH` with step 3's result on stdin. It executes the create ticket using the dashboard's existing permission checks and then reads the task by its new ID. Report the returned fields and verification status. If the write outcome is uncertain, use `resume PRIVATE_PLAN_PATH` and repeat steps 3–4 with the same immutable request ID and arguments. An explicit revision conflict requires reviewing the changed records before a fresh plan. If creation committed and readback failed, retry only the permitted read.
 
 ## Task status and recent updates
 
-Use the current authenticated connection. For a company lookup, send the query below to Hi2 with the requested permitted company code. For an unknown name use the permitted directory lookup. For cross-company “my tasks”, use an empty argument object and filter the returned tasks by the employee ID from this same SQL result.
+Use the current authenticated connection. For a company lookup, send the query below to its `run_sql` tool with the requested permitted company code. For an unknown name use the permitted directory lookup. For cross-company “my tasks”, use an empty argument object and filter the returned tasks by the employee ID from this same SQL result.
 
 ```sql
 WITH linked AS (
@@ -67,9 +69,9 @@ Filter by any requested task ID or service. “My tasks” always means the link
 
 ## Other dashboard requests
 
-Use Hi2 for the current connection. If the user explicitly selects an already-configured direct Cosec Desk MCP, its advertised tools remain available under that connection’s permissions.
+Use the selected employee connection. If the user explicitly selects an already-configured direct Cosec Desk MCP, its advertised tools remain available under that connection’s permissions.
 
-Use the live dashboard action service at `https://cosec-desk.vercel.app/api/gwork`. It runs the same handlers and permission checks as the dashboard. Do not infer that task creation or other writes are unavailable just because Hi/Hi2 exposes only `run_sql` or because an earlier briefing was read-only. The restricted SQL connection authorizes an exact action; the bundled HTTP client executes it. No browser session or new OAuth connection is needed.
+Use the live dashboard action service at `https://cosec-desk.vercel.app/api/gwork`. It runs the same handlers and permission checks as the dashboard. Do not infer that task creation or other writes are unavailable just because the connector exposes only `run_sql` or because an earlier briefing was read-only. The restricted SQL connection authorizes an exact action; the bundled HTTP client executes it. No browser session or new OAuth connection is needed.
 
 Follow [references/dashboard-actions.md](references/dashboard-actions.md) for the complete procedure. Read the current operation menu using `python3 scripts/dashboard_action.py menu`; the server supplies the current argument schemas, so never guess function or field names.
 
